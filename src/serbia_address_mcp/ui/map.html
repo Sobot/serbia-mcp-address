@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="sr-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa adresa</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e3e3e6; --accent: #2f6fde;
+    --chip: #eef3fd; --warn: #8a5a00; --warn-bg: #fff6e0;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  :root[data-theme="dark"] {
+    --bg: #1c1c1e; --fg: #f2f2f7; --muted: #a1a1a6; --line: #3a3a3c; --accent: #6ea0ff;
+    --chip: #24324d; --warn: #ffcf70; --warn-bg: #3a2f14;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); }
+  #wrap { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+  #summary { font-weight: 600; }
+  #caveats { display: none; padding: 6px 8px; border-radius: 6px; background: var(--warn-bg);
+             color: var(--warn); font-size: 12.5px; }
+  #map { height: 340px; border-radius: 8px; border: 1px solid var(--line); }
+  #list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  #list li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px;
+             border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  #list li.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  #list li.failed { cursor: default; color: var(--muted); }
+  .num { flex: none; width: 22px; height: 22px; border-radius: 11px; background: var(--accent);
+         color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .failed .num { background: var(--muted); }
+  .main { flex: 1; min-width: 0; }
+  .label { font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .chip { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--chip);
+          font-size: 11.5px; margin-left: 4px; }
+  .pin { background: var(--accent); color: #fff; border: 2px solid #fff; border-radius: 50%;
+         width: 26px; height: 26px; display: grid; place-items: center; font: 600 12px system-ui;
+         box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .pin.best { width: 32px; height: 32px; font-size: 14px; background: #d9480f; }
+  .popup b { display: block; margin-bottom: 2px; }
+  .popup .row { color: #555; font-size: 12px; }
+  .popup .actions { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .popup button, .popup a { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px;
+         border: 1px solid #c8c8cc; background: #fff; color: #1d1d1f; cursor: pointer;
+         text-decoration: none; }
+  .popup button.primary { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+  #empty { color: var(--muted); padding: 24px 8px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="summary">Čekam rezultat…</div>
+  <div id="caveats"></div>
+  <div id="map"></div>
+  <ul id="list"></ul>
+</div>
+<script>
+(() => {
+  "use strict";
+  // ---------------------------------------------------------------- MCP Apps bridge
+  // JSON-RPC 2.0 over postMessage with the host (MCP Apps extension, io.modelcontextprotocol/ui).
+  let nextId = 1;
+  const pending = new Map();
+  const host = window.parent;
+
+  function send(msg) { host.postMessage({ jsonrpc: "2.0", ...msg }, "*"); }
+  function request(method, params) {
+    const id = nextId++;
+    send({ id, method, params });
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (pending.delete(id)) reject(new Error(method + " timed out"));
+      }, 30000);
+    });
+  }
+  function notify(method, params) { send({ method, params }); }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== host) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && pending.has(msg.id) && !msg.method) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? reject(new Error(msg.error.message || "error")) : resolve(msg.result);
+      return;
+    }
+    switch (msg.method) {
+      case "ui/notifications/tool-result":
+        render(msg.params && (msg.params.structuredContent || msg.params));
+        break;
+      case "ui/notifications/host-context-changed":
+        applyContext(msg.params || {});
+        break;
+      case "ui/resource-teardown":
+        if (msg.id !== undefined) send({ id: msg.id, result: {} });
+        break;
+      default:
+        if (msg.id !== undefined && msg.method) {
+          send({ id: msg.id, error: { code: -32601, message: "Method not found" } });
+        }
+    }
+  });
+
+  function applyContext(ctx) {
+    const theme = ctx.theme || (ctx.hostContext && ctx.hostContext.theme);
+    if (theme) document.documentElement.dataset.theme = theme;
+  }
+
+  async function init() {
+    try {
+      const result = await request("ui/initialize", {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "serbia-address-map", version: "0.1.0" },
+        appCapabilities: {},
+      });
+      applyContext((result && result.hostContext) || {});
+    } catch (_) { /* hosts without a handshake still send tool results */ }
+    notify("ui/notifications/initialized", {});
+    reportSize();
+  }
+
+  function reportSize() {
+    notify("ui/notifications/size-changed", {
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight,
+    });
+  }
+
+  function openLink(url) {
+    request("ui/open-link", { url }).catch(() => window.open(url, "_blank", "noopener"));
+  }
+
+  async function useAddress(addressId) {
+    try {
+      const result = await request("tools/call", {
+        name: "address_lookup", arguments: { address_id: addressId },
+      });
+      if (result && result.structuredContent) render(result.structuredContent);
+      notify("ui/message", {
+        role: "user",
+        content: [{ type: "text", text: "Use address " + addressId + "." }],
+      });
+    } catch (err) {
+      setSummary("Could not load the address: " + err.message);
+    }
+  }
+
+  // ---------------------------------------------------------------- map
+  const map = L.map("map", { zoomControl: true, attributionControl: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+  map.setView([44.2, 20.9], 7); // Serbia
+  const layer = L.layerGroup().addTo(map);
+  const markers = [];
+
+  const el = (id) => document.getElementById(id);
+  function setSummary(text) { el("summary").textContent = text; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[c]);
+  }
+
+  function rowsFrom(data) {
+    if (!data) return [];
+    if (Array.isArray(data.results)) return data.results.map((r) => ({ result: r }));
+    if (Array.isArray(data.items)) return data.items; // address_lookup_batch
+    return [];
+  }
+
+  function popupHtml(r) {
+    const ko = r.cadastral_municipality;
+    return '<div class="popup"><b>' + esc(r.label.text) + "</b>" +
+      (r.label.script === "cyrl" ? '<div class="row">' + esc(r.label.text_latin) + "</div>" : "") +
+      '<div class="row">' + esc(r.municipality) + " · match: " + esc(r.match) + "</div>" +
+      (ko ? '<div class="row">KO ' + esc(ko.name) + " (" + esc(ko.code) + ")" +
+            (r.parcel ? ", parcela " + esc(r.parcel) : "") + "</div>" : "") +
+      '<div class="row">' + r.lat.toFixed(6) + ", " + r.lon.toFixed(6) + "</div>" +
+      '<div class="actions">' +
+      '<button class="primary" data-use="' + esc(r.address_id) + '">Use this address</button>' +
+      '<a href="#" data-link="' + esc(r.google_maps_url) + '">Google Maps</a>' +
+      '<a href="#" data-link="' + esc(r.osm_url) + '">OpenStreetMap</a>' +
+      "</div></div>";
+  }
+
+  function select(i) {
+    document.querySelectorAll("#list li").forEach((li, j) => li.classList.toggle("active", j === i));
+    const m = markers[i];
+    if (m) { map.setView(m.getLatLng(), Math.max(map.getZoom(), 17)); m.openPopup(); }
+  }
+
+  function render(data) {
+    layer.clearLayers();
+    markers.length = 0;
+    const list = el("list");
+    list.innerHTML = "";
+    setSummary((data && data.summary) || "");
+    const caveats = ((data && data.caveats) || []).filter((c) => !/^From the RGZ/.test(c));
+    el("caveats").style.display = caveats.length ? "block" : "none";
+    el("caveats").textContent = caveats.join(" ");
+
+    const rows = rowsFrom(data);
+    const points = [];
+    rows.forEach((row, i) => {
+      const r = row.result;
+      const li = document.createElement("li");
+      if (!r) {
+        li.className = "failed";
+        li.innerHTML = '<span class="num">' + (i + 1) + '</span><div class="main"><div>' +
+          esc(row.query) + '</div><div class="sub">not found</div></div>';
+        list.appendChild(li);
+        markers.push(null);
+        return;
+      }
+      const best = i === 0 && !data.items;
+      const icon = L.divIcon({
+        className: "", html: '<div class="pin' + (best ? " best" : "") + '">' + (i + 1) + "</div>",
+        iconSize: best ? [32, 32] : [26, 26], iconAnchor: best ? [16, 16] : [13, 13],
+      });
+      const m = L.marker([r.lat, r.lon], { icon }).bindPopup(popupHtml(r)).addTo(layer);
+      m.on("click", () => select(i));
+      markers.push(m);
+      points.push([r.lat, r.lon]);
+      li.innerHTML = '<span class="num">' + (i + 1) + '</span><div class="main"><div class="label">' +
+        esc(r.label.text) + '<span class="chip">' + esc(r.match) + "</span></div>" +
+        '<div class="sub">' + esc(r.municipality) +
+        (r.cadastral_municipality ? " · KO " + esc(r.cadastral_municipality.name) : "") +
+        (row.query ? " · " + esc(row.query) : "") + "</div></div>";
+      li.addEventListener("click", () => select(i));
+      list.appendChild(li);
+    });
+
+    if (points.length === 1) map.setView(points[0], 17);
+    else if (points.length > 1) map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
+    if (!rows.length) list.innerHTML = '<li id="empty">No matching address.</li>';
+    setTimeout(() => { map.invalidateSize(); reportSize(); }, 50);
+  }
+
+  document.addEventListener("click", (event) => {
+    const use = event.target.closest("[data-use]");
+    if (use) { event.preventDefault(); useAddress(use.dataset.use); return; }
+    const link = event.target.closest("[data-link]");
+    if (link) { event.preventDefault(); openLink(link.dataset.link); }
+  });
+
+  window.__renderAddresses = render; // for local preview and tests
+  init();
+})();
+</script>
+</body>
+</html>
