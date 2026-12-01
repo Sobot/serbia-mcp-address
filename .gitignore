@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+*.egg-info/
+# local data: downloads and built databases never go into git
+*.zip
+*.csv
+!tests/fixtures/**/*.csv
+*.sqlite
+*.sqlite.zst
+*.part
