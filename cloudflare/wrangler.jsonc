@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "account_id": "8c5277a7f4c163b8c50c122a9c9c25a8", // na-snazi's Cloudflare account, next to Konza
+  "name": "serbia-address",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Production: `npm run deploy:prod` after `npm run prepare-release` (puts the newest data release in
+  // ../build/addresses.sqlite, which the root Dockerfile bakes in). No public URL: nasnazi-api-production
+  // reaches it through its `ADDRESS` service binding. Bindings are not inherited by environments.
+  "env": {
+    "production": {
+      "name": "serbia-address-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "containers": [
+        {
+          "class_name": "AddressContainer",
+          "image": "../Dockerfile",
+          "image_build_context": "..",
+          "instance_type": "basic", // 1/4 vCPU, 1 GiB, 4 GB disk; the database is ~240 MB, lookups take ms
+          "max_instances": 2
+        }
+      ],
+      "durable_objects": { "bindings": [{ "name": "ADDRESS", "class_name": "AddressContainer" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AddressContainer"] }]
+    }
+  }
+}

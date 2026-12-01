@@ -13,3 +13,9 @@ dist/
 *.sqlite.zst
 *.part
 build/
+
+# Cloudflare deploy (cloudflare/)
+.data/
+cloudflare/node_modules/
+cloudflare/.wrangler/
+cloudflare/worker-configuration.d.ts
