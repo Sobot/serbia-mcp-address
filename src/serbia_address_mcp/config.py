@@ -18,6 +18,10 @@ DATASET_PAGE_URL = "https://data.gov.rs/datasets/adresni-registar"
 # The CSV exports we need, by the `fileName` query parameter of their export URL.
 REQUIRED_EXPORTS = ("kucni_br_csv", "ulica_csv")
 
+# GitHub repo whose `data-*` releases hold prebuilt databases (override or disable with
+# SERBIA_ADDRESS_RELEASE_REPO; an empty value disables pulling).
+DEFAULT_RELEASE_REPO = "Sobot/serbia-mcp-address"
+
 # Bump SCHEMA_VERSION when the SQLite layout changes and NORMALIZER_VERSION when normalize.py
 # changes: either one changes the DB key and forces a rebuild.
 SCHEMA_VERSION = 1
@@ -74,5 +78,6 @@ class Settings:
             max_age_days=float(os.environ.get("SERBIA_ADDRESS_MAX_AGE", "30")),
             keep_raw=int(os.environ.get("SERBIA_ADDRESS_KEEP_RAW", "2")),
             db_override=Path(db).expanduser() if db else None,
-            release_repo=os.environ.get("SERBIA_ADDRESS_RELEASE_REPO") or None,
+            release_repo=os.environ.get("SERBIA_ADDRESS_RELEASE_REPO", DEFAULT_RELEASE_REPO)
+            or None,
         )

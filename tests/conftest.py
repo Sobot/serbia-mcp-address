@@ -94,3 +94,34 @@ def write_json() -> Callable[[Path, object], None]:
         path.write_text(json.dumps(data), "utf-8")
 
     return _write
+
+
+# --------------------------------------------------------------------------- fixture database
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(scope="session")
+def fixture_snapshot_dir(tmp_path_factory) -> Path:
+    """Zips of the real-data fixture CSVs, as a seedable directory."""
+    import zipfile
+
+    src = tmp_path_factory.mktemp("fixture-zips")
+    for export, csv_name in (("kucni_br_csv", "kucni_broj.csv"), ("ulica_csv", "ulica.csv")):
+        with zipfile.ZipFile(src / f"{export}.zip", "w") as zf:
+            zf.write(FIXTURES / csv_name, csv_name)
+    return src
+
+
+@pytest.fixture(scope="session")
+def fixture_db(tmp_path_factory, fixture_snapshot_dir) -> Path:
+    """A database built from tests/fixtures (19 real streets, ~600 addresses)."""
+    from datetime import UTC, datetime
+
+    from serbia_address_mcp.build import build
+    from serbia_address_mcp.fetch import seed
+
+    root = tmp_path_factory.mktemp("fixture-db")
+    s = Settings(cache_dir=root / "cache", data_dir=root / "data")
+    snap = seed(s, fixture_snapshot_dir, now=datetime(2026, 11, 28, 19, 15, tzinfo=UTC))
+    return build(s, snap).path
