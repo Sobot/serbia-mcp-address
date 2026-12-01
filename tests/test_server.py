@@ -132,3 +132,15 @@ async def test_mounts_into_a_hub_without_prefix(fixture_db: Path):
         assert {"address_lookup", "address_lookup_batch", "address_reverse"} <= names
         r = await c.call_tool("address_lookup", {"query": "Terazije 3, Beograd"})
         assert r.structured_content["results"][0]["street"] == "Terazije"
+
+
+@pytest.mark.parametrize("path", ["/health", "/healthz"])
+def test_health_routes(fixture_db: Path, path: str):
+    from starlette.testclient import TestClient
+
+    with TestClient(create_server(fixture_db).http_app()) as http:
+        resp = http.get(path)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["counts"]["address"] > 0

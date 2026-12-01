@@ -106,6 +106,6 @@ jobs:
         run: |
           url="$(gcloud run services describe "$SERVICE" --project "${{ vars.GCP_PROJECT }}" \
             --region "${{ vars.GCP_REGION }}" --format 'value(status.url)')"
-          curl -fsS "$url/healthz"
+          curl -fsS "$url/health"
           uv run python scripts/smoke.py "$url/mcp" --expect-full
           echo "### Deployed $url/mcp (${{ steps.data.outputs.tag }})" >> "$GITHUB_STEP_SUMMARY"

@@ -50,6 +50,6 @@ jobs:
       - name: Run and smoke-test
         run: |
           docker run -d --name sam -p 8080:8080 serbia-address-mcp:ci
-          for i in $(seq 1 30); do curl -fsS localhost:8080/healthz && break; sleep 1; done
+          for i in $(seq 1 30); do curl -fsS localhost:8080/health && break; sleep 1; done
           uv run python scripts/smoke.py http://127.0.0.1:8080/mcp
           docker logs sam
