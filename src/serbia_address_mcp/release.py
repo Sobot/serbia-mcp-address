@@ -8,6 +8,7 @@ Only releases built for this code's schema and normaliser versions are considere
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,10 +55,12 @@ class ReleaseAsset:
 
 def find_release(client: httpx.Client, repo: str) -> ReleaseAsset:
     """The newest published data release whose database this code can read."""
+    headers = {"Accept": "application/vnd.github+json"}
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:  # optional: avoids the anonymous API rate limit in CI
+        headers["Authorization"] = f"Bearer {token}"
     response = client.get(
-        f"{GITHUB_API}/repos/{repo}/releases",
-        params={"per_page": 30},
-        headers={"Accept": "application/vnd.github+json"},
+        f"{GITHUB_API}/repos/{repo}/releases", params={"per_page": 30}, headers=headers
     )
     response.raise_for_status()
     wanted = compatible_suffix() + DB_ASSET_SUFFIX

@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "MCP server for looking up Serbian addresses from the RGZ address register (data.gov.rs)"
 readme = "README.md"
 requires-python = ">=3.12"
-license = "MIT"
 dependencies = [
+    "fastmcp[tasks]>=4.2",
     "httpx>=0.28",
     "typer>=0.15",
     "zstandard>=0.23; python_version < '3.14'",
@@ -23,13 +23,19 @@ packages = ["src/serbia_address_mcp"]
 
 [dependency-groups]
 dev = [
+    "jsonschema>=4.26.0",
+    "pyproj>=3.8.0",
     "pytest>=8.3",
+    "pytest-asyncio>=1.5.0",
     "ruff>=0.8",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not full'"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["full: needs the complete address database (SERBIA_ADDRESS_DB or data build)"]
 
 [tool.ruff]
 line-length = 100
