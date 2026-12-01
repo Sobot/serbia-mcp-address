@@ -1,0 +1,110 @@
+name: Data
+
+# Monthly: download the RGZ address register (reusing this month's cached download), build the
+# SQLite database only when the data, schema or normaliser changed, test it, publish it as a
+# `data-<key>` release and deploy. A re-run with nothing new stops after the key check.
+
+on:
+  schedule:
+    - cron: "0 3 2 * *" # 03:00 UTC on the 2nd of each month
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Download again even if this month's download is cached"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # create releases
+  packages: write # deploy job pushes to GHCR
+  id-token: write # deploy job authenticates to Google Cloud
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+env:
+  SERBIA_ADDRESS_CACHE_DIR: ${{ github.workspace }}/.cache/sam
+  SERBIA_ADDRESS_DATA_DIR: ${{ github.workspace }}/.data
+  SERBIA_ADDRESS_RELEASE_REPO: "" # never pull here: this workflow is the producer
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      released: ${{ steps.release.outputs.released }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+
+      - id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this month's raw download
+        uses: actions/cache@v4
+        with:
+          path: .cache/sam/raw
+          key: raw-${{ steps.month.outputs.month }}
+
+      - name: Fetch (reuses a snapshot younger than 30 days)
+        run: uv run serbia-address-mcp data fetch ${{ inputs.force && '--force' || '' }}
+
+      - id: key
+        name: Database key (data sha + schema + normaliser)
+        run: echo "key=$(uv run serbia-address-mcp data key)" >> "$GITHUB_OUTPUT"
+
+      - id: exists
+        name: Is this key already released?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "data-${{ steps.key.outputs.key }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::data-${{ steps.key.outputs.key }} already released; nothing to do"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        if: steps.exists.outputs.exists == 'false'
+        run: uv run serbia-address-mcp data build
+
+      - name: Test the full database
+        if: steps.exists.outputs.exists == 'false'
+        run: uv run pytest -m full -s
+
+      - id: release
+        name: Publish release
+        if: steps.exists.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          mkdir -p dist
+          cp -L .data/current.sqlite "dist/$KEY.sqlite"
+          zstd -19 -T0 --rm -q "dist/$KEY.sqlite"
+          (cd dist && sha256sum "$KEY.sqlite.zst" > "$KEY.sqlite.zst.sha256")
+          cp "$(ls -d .cache/sam/raw/*/ | sort | tail -1)manifest.json" "dist/$KEY.manifest.json"
+          status="$(uv run serbia-address-mcp data status --json)"
+          import_date="$(jq -r '.snapshots[0].downloaded_at[:10]' <<<"$status")"
+          {
+            echo "RGZ address register (data.gov.rs), downloaded $import_date."
+            echo
+            echo "- Key: \`$KEY\`"
+            echo "- Counts: \`$(uv run python -c "from serbia_address_mcp.build import read_counts; import pathlib; print(read_counts(pathlib.Path('.data/current.sqlite').resolve()))")\`"
+            echo "- Source: https://data.gov.rs/datasets/adresni-registar"
+          } > dist/notes.md
+          gh release create "data-$KEY" \
+            "dist/$KEY.sqlite.zst" "dist/$KEY.sqlite.zst.sha256" "dist/$KEY.manifest.json" \
+            --title "Address data $import_date ($KEY)" --notes-file dist/notes.md --latest=false
+          echo "released=true" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: data
+    if: needs.data.outputs.released == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

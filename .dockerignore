@@ -1,0 +1,7 @@
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!build/addresses.sqlite
+**/__pycache__
