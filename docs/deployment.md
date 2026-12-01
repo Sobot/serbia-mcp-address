@@ -58,19 +58,23 @@ gcloud iam service-accounts add-iam-policy-binding $SA@$PROJECT.iam.gserviceacco
   --member="principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/subject/$SUBJECT"
 ```
 
-## GitHub repository variables
+## GitHub repository secrets and variables
 
 ```bash
-gh variable set GCP_PROJECT --body "$PROJECT"
-gh variable set GCP_REGION --body "$REGION"
-gh variable set AR_REPO --body "$REPO"
-gh variable set GCP_SA --body "$SA@$PROJECT.iam.gserviceaccount.com"
-gh variable set GCP_WIF_PROVIDER \
+gh secret set GCP_PROJECT --body "$PROJECT"
+gh secret set GCP_REGION --body "$REGION"
+gh secret set GCP_SA --body "$SA@$PROJECT.iam.gserviceaccount.com"
+gh secret set GCP_WIF_PROVIDER \
   --body "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/github"
+gh variable set AR_REPO --body "$REPO"
 gh variable set CLOUD_RUN_SERVICE --body "serbia-address-mcp"   # optional
 ```
 
-These are variables, not secrets: the setup uses no long-lived credentials. The deploy job
+None of these is a credential: the setup uses no long-lived keys. The project ID, project number,
+region and service account are stored as secrets only so that GitHub masks them in the logs,
+which anyone can read on a public repo. `AR_REPO` stays a variable because masking a short value
+like `mcp` would mask it everywhere in the logs. A side effect of masking the project ID is that
+logs show this repo's name as `***-address`. The deploy job
 runs in the `production` environment, which the credentials above are tied to. Limit that environment
 to `main` and `v*` tags, and add required reviewers there if you want them:
 
