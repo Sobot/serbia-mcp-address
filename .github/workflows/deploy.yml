@@ -38,6 +38,13 @@ jobs:
       SERBIA_ADDRESS_DATA_DIR: ${{ github.workspace }}/.data
       SERBIA_ADDRESS_RELEASE_REPO: ${{ github.repository }}
     steps:
+      # gcloud prints Cloud Run's deterministic URL, https://<service>-<project number>.<region>.run.app.
+      # The project number is not a secret of its own, so mask it explicitly, taking it from the
+      # WIF provider path (projects/<number>/locations/...).
+      - name: Mask the GCP project number
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+        run: echo "::add-mask::$(cut -d/ -f2 <<<"$WIF_PROVIDER")"
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
         with:
