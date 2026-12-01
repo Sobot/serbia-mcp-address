@@ -74,7 +74,7 @@ provider (MapTiler, Stadia, self-hosted) before launch, and update the CSP to ma
   parcel, then to `parcel_get` when that tool is available.
 - Completion for the prompt's `municipality` argument comes from the municipality table
   (`nov` → Nova Crnja … Novi Sad).
-- `GET /healthz` (HTTP only) returns the status, version, import date, source sha, versions
+- `GET /health` (also `/healthz`; HTTP only) returns the status, version, import date, source sha, versions
   and counts. It returns 503 when no database is loaded.
 
 ## Mounting in mcp-srbija

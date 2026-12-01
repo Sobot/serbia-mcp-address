@@ -27,6 +27,15 @@ The project is part of the [Serbia MCP](https://claude.ai/artifact/P3x7TL5ccoDRC
 plan. mcp-srbija mounts this server for its `address_*` tools. The design is in
 [Serbia MCP — Address Server](https://claude.ai/artifact/UTDb6C994esEsahcBTtgnt).
 
+## Try the demo
+
+A public demo runs on Cloud Run at **https://serbia-address-mcp-rwjgwrev6q-ey.a.run.app/mcp**
+(streamable HTTP, no auth). It scales to zero, so the first request can take a few seconds.
+
+```bash
+claude mcp add --transport http serbia-address https://serbia-address-mcp-rwjgwrev6q-ey.a.run.app/mcp
+```
+
 ## Quick start
 
 The package is not on PyPI. Install it from this repository with
@@ -58,7 +67,7 @@ claude mcp add serbia-address -- serbia-address-mcp serve
 ```
 
 **Over HTTP:** run `serbia-address-mcp serve --transport http --port 8000`. The MCP endpoint
-is `http://localhost:8000/mcp` and the health check is `/healthz`.
+is `http://localhost:8000/mcp` and the health check is `/health` (also `/healthz`, except on Cloud Run, which reserves paths ending in `z`).
 
 If no database is present, `serve` and `lookup` pull the newest one from this repository's
 releases. To build from the source data yourself instead, see [Data](#data).

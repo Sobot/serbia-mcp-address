@@ -309,8 +309,9 @@ def create_server(db_path: Path | None = None) -> FastMCP:
 
     # ------------------------------------------------------------------ health
 
-    @mcp.custom_route("/healthz", methods=["GET"])
-    async def healthz(_request: Request) -> JSONResponse:
+    # Cloud Run's front end answers paths ending in "z" itself (404), so /healthz never reaches
+    # the container there: /health is the one to probe. /healthz stays for other hosts.
+    async def health(_request: Request) -> JSONResponse:
         try:
             meta = state.search.db.meta
         except Exception as exc:  # report, don't crash the probe
@@ -326,6 +327,9 @@ def create_server(db_path: Path | None = None) -> FastMCP:
                 "counts": json.loads(meta.get("counts", "{}")),
             }
         )
+
+    mcp.custom_route("/health", methods=["GET"])(health)
+    mcp.custom_route("/healthz", methods=["GET"])(health)
 
     mcp._address_state = state  # type: ignore[attr-defined]  # for tests
     return mcp
