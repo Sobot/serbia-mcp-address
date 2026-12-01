@@ -127,3 +127,23 @@ gh workflow run deploy.yml
   **Data**. The key changes, so a new release is built from the cached download.
 - **Several instances with batch tasks:** set `FASTMCP_DOCKET_URL` to a Redis URL
   (Memorystore) with `--set-env-vars`.
+
+## Cloudflare Containers (for na-snazi)
+
+`cloudflare/` deploys the same image as a Cloudflare Container, `serbia-address-production`, on na-snazi's
+account next to Konza. It has no public URL: `nasnazi-api-production` reaches it through its `ADDRESS` service
+binding. It runs stateless with JSON responses (`FASTMCP_STATELESS_HTTP`, `FASTMCP_JSON_RESPONSE`, set in
+`cloudflare/src/index.ts`), so each call is one POST with no MCP session. That also means `address_lookup_batch`
+can't run as a background task there; na-snazi uses only `address_lookup` and `address_reverse`.
+
+```bash
+cd cloudflare
+npm ci
+npm run prepare-release   # newest data release -> ../build/addresses.sqlite (needs uv)
+npx wrangler login        # na-snazi's Cloudflare account
+npm run deploy:prod       # builds ../Dockerfile with Docker, pushes it, deploys the Worker
+```
+
+Deploy this before the na-snazi API: its deploy fails while the bound Worker doesn't exist. A new data release
+reaches Cloudflare only on the next `prepare-release` + `deploy:prod` (the monthly Data workflow deploys Cloud
+Run only).
